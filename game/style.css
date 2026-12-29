@@ -1,0 +1,131 @@
+/* Frostline stage: the canvas is the game; HTML only carries the menu,
+   help card and toolbar, floating over the sheet. */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #060f1e;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+
+#stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#toolbar {
+  position: absolute;
+  top: 1.2%;
+  right: 1%;
+  display: flex;
+  gap: 6px;
+  z-index: 5;
+}
+
+#toolbar button {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid rgba(127, 190, 235, 0.45);
+  background: rgba(10, 28, 50, 0.82);
+  color: #eaf4ff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#toolbar button:hover { background: rgba(24, 60, 100, 0.9); }
+
+.overlay {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  transform: translate(-50%, -50%);
+  width: min(560px, 88%);
+  padding: 26px 34px 22px;
+  border-radius: 20px;
+  border: 1px solid rgba(127, 231, 220, 0.45);
+  background: linear-gradient(180deg, rgba(13, 36, 64, 0.96), rgba(7, 20, 40, 0.97));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  color: #eaf4ff;
+  text-align: center;
+  z-index: 6;
+}
+
+.overlay.hidden { display: none; }
+
+.overlay h1 {
+  margin: 0;
+  font-size: 52px;
+  letter-spacing: 6px;
+  font-weight: 900;
+  background: linear-gradient(90deg, #ffb454, #ff8a7a 45%, #7fe7dc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.overlay h2 { margin: 0 0 12px; font-size: 26px; }
+
+.tagline { color: #bfe0ff; line-height: 1.5; margin: 8px 0 18px; }
+
+.choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.choices button, #btn-close-help {
+  padding: 13px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(127, 190, 235, 0.5);
+  background: rgba(24, 60, 100, 0.75);
+  color: #eaf4ff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+
+.choices button:hover, #btn-close-help:hover {
+  background: rgba(38, 92, 148, 0.9);
+  transform: translateY(-1px);
+}
+
+.choices button.primary, #btn-close-help.primary {
+  background: linear-gradient(90deg, #e33f4e, #f2762e);
+  border-color: rgba(255, 180, 84, 0.8);
+  color: #fff7ec;
+}
+
+.how { color: #9db8d6; font-size: 13px; margin: 16px 0 2px; }
+
+#help { text-align: left; }
+#help ul { margin: 0 0 16px; padding-left: 20px; line-height: 1.55; color: #d7e9fa; }
+#help strong { color: #7fe7dc; }
+#btn-close-help { display: block; margin: 0 auto; padding-inline: 26px; }
+
+#status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
