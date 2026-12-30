@@ -50,11 +50,13 @@ export function throwOrder(hammerTeam) {
   return order;
 }
 
-// A delivered stone that stops short of the far hog line without touching
-// another stone is hogged and removed.
+// A delivered stone whose back edge has not fully crossed the far hog line
+// without touching another stone is hogged and removed. Stones travel from
+// the hack (x = 2.1) toward the house (positive x), so the back edge is the
+// lower-x edge: delivered.x - radius.
 export function applyHogLine(delivered) {
   if (delivered.removed || delivered.touchedStone) return false;
-  if (delivered.x + STONE.radius <= SHEET.farHogX) {
+  if (delivered.x - STONE.radius <= SHEET.farHogX) {
     delivered.removed = true;
     return true;
   }

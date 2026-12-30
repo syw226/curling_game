@@ -42,9 +42,13 @@ function isAiTurn() {
 function startMatch(mode, difficulty) {
   game.mode = mode;
   if (difficulty) game.difficulty = difficulty;
+  game.paused = false;
+  game.sweepHeld = false;
+  game.mouseWiggle = 0;
   game.endScores = [];
   game.end = 1;
   game.hammerTeam = mode === 'ai' ? 1 : 0;
+  audio.setSlide(0, 0);
   hideOverlays();
   beginEnd();
   showBanner(`END 1`, `${TEAMS[game.hammerTeam].name} has the hammer — last stone advantage`);
@@ -94,6 +98,7 @@ function refreshPreview() {
 }
 
 function deliver(shot) {
+  game.mouseWiggle = 0;
   game.guardsBefore = snapshotGuards(game.stones);
   const stone = makeStone(shot.team, SHEET.hackX, 0);
   stone.vx = Math.cos(shot.angle) * shot.speed;
@@ -185,7 +190,7 @@ let lastTimestamp = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - lastTimestamp) / 1000);
   lastTimestamp = now;
-  if (!game.paused && !game.frozen) update(dt);
+  if (!game.paused && !game.frozen && !helpOpen()) update(dt);
   drawScene(ctx, game);
   requestAnimationFrame(frame);
 }
@@ -295,7 +300,7 @@ function canvasPoint(event) {
 let lastMouse = null;
 canvas.addEventListener('pointermove', (event) => {
   const point = canvasPoint(event);
-  if (lastMouse) {
+  if (lastMouse && game.phase === 'slide') {
     game.mouseWiggle = Math.min(0.8, game.mouseWiggle
       + Math.hypot(point.x - lastMouse.x, point.y - lastMouse.y) / 260);
   }
@@ -310,21 +315,44 @@ canvas.addEventListener('pointermove', (event) => {
   }
 });
 
+function capturePointer(event) {
+  try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* pointer already gone */ }
+}
+
 canvas.addEventListener('pointerdown', (event) => {
   audio.ensure();
-  if (game.frozen || game.paused) return;
+  if (game.frozen || game.paused || helpOpen()) return;
   if (game.phase === 'aim' && !isAiTurn()) {
     game.phase = 'charge';
     game.chargeSpeed = MIN_SPEED;
     game.chargeDir = 1;
-    canvas.setPointerCapture(event.pointerId);
+    capturePointer(event);
   } else if (game.phase === 'slide' && !isAiTurn()) {
     game.sweepHeld = true;
+    capturePointer(event);
   }
 });
 
 canvas.addEventListener('pointerup', () => {
+  if (!game.paused && !helpOpen() && game.phase === 'charge' && !isAiTurn()) {
+    deliver({
+      team: game.currentTeam, angle: aimAngle(),
+      speed: game.chargeSpeed, curl: game.curl,
+    });
+  }
+  game.sweepHeld = false;
+});
+
+canvas.addEventListener('pointercancel', () => {
   if (game.phase === 'charge' && !isAiTurn()) {
+    game.phase = 'aim';
+    refreshPreview();
+  }
+  game.sweepHeld = false;
+});
+
+window.addEventListener('pointerup', () => {
+  if (!game.paused && !helpOpen() && game.phase === 'charge' && !isAiTurn()) {
     deliver({
       team: game.currentTeam, angle: aimAngle(),
       speed: game.chargeSpeed, curl: game.curl,
@@ -335,6 +363,10 @@ canvas.addEventListener('pointerup', () => {
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
+  if (helpOpen()) {
+    if (key === 'h' || key === 'escape') toggleHelp();
+    return;
+  }
   if (key === 'q' || key === 'e') {
     game.curl = key === 'q' ? -1 : 1;
     refreshPreview();
@@ -347,7 +379,7 @@ window.addEventListener('keydown', (event) => {
       game.chargeSpeed + (key === 'arrowup' ? 0.12 : -0.12)));
     refreshPreview();
     event.preventDefault();
-  } else if (key === ' ' && !event.repeat) {
+  } else if (key === ' ' && !event.repeat && !game.paused) {
     audio.ensure();
     if (game.phase === 'aim' && !isAiTurn()) {
       game.phase = 'charge';
@@ -363,7 +395,7 @@ window.addEventListener('keydown', (event) => {
 
 window.addEventListener('keyup', (event) => {
   if (event.key !== ' ') return;
-  if (game.phase === 'charge' && !isAiTurn()) {
+  if (!game.paused && !helpOpen() && game.phase === 'charge' && !isAiTurn()) {
     deliver({
       team: game.currentTeam, angle: aimAngle(),
       speed: game.chargeSpeed, curl: game.curl,
@@ -386,16 +418,22 @@ function showMenu(rematch = false) {
   if (!menuEl) return;
   menuEl.classList.remove('hidden');
   const heading = menuEl.querySelector('h1');
-  if (heading && rematch) heading.textContent = 'Rematch?';
+  if (heading) heading.textContent = rematch ? 'Rematch?' : 'FROSTLINE';
+}
+
+function helpOpen() {
+  return helpEl && !helpEl.classList.contains('hidden');
 }
 
 function toggleHelp() {
   helpEl?.classList.toggle('hidden');
+  if (helpOpen()) audio.setSlide(0, 0);
 }
 
 function togglePause() {
   if (game.phase === 'menu') return;
   game.paused = !game.paused;
+  if (game.paused) audio.setSlide(0, 0);
   say(game.paused ? 'Paused. Press P to resume.' : 'Back on the ice.');
 }
 
@@ -418,12 +456,17 @@ document.getElementById('btn-help')?.addEventListener('click', toggleHelp);
 document.getElementById('btn-pause')?.addEventListener('click', togglePause);
 document.getElementById('btn-mute')?.addEventListener('click', toggleMute);
 document.getElementById('btn-menu')?.addEventListener('click', () => {
+  audio.setSlide(0, 0);
   game.phase = 'menu';
   coverScene(game);
   game.phase = 'menu';
   showMenu();
 });
 document.getElementById('btn-close-help')?.addEventListener('click', toggleHelp);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audio.setSlide(0, 0);
+});
 
 // ---- boot ------------------------------------------------------------------
 
