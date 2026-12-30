@@ -64,6 +64,10 @@ function startMatch(mode, difficulty) {
   game.mode = mode;
   if (difficulty) game.difficulty = difficulty;
   game.paused = false;
+  game.frozen = false;
+  game.fxText = null;
+  game.crowd = 0;
+  game.particles = [];
   game.sweepHeld = false;
   game.mouseWiggle = 0;
   game.endScores = [];
@@ -242,7 +246,7 @@ function deliver(shot) {
     .filter((s) => !s.removed && s.team !== shot.team
       && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.houseRadius + 0.21)
     .map((s) => s.id);
-  if (game.challenge) { game.challengeThrown++; game.thrownCount[0]++; }
+  if (game.challenge) game.challengeThrown++;
   game.guardsBefore = snapshotGuards(game.stones);
   const stone = makeStone(shot.team, SHEET.hackX, 0);
   stone.vx = Math.cos(shot.angle) * shot.speed;
@@ -491,7 +495,7 @@ function capturePointer(event) {
 
 canvas.addEventListener('pointerdown', (event) => {
   audio.ensure();
-  if (game.phase === 'bracket' && !game.frozen) {
+  if (game.phase === 'bracket' && !game.frozen && !game.paused && !helpOpen()) {
     if (game.tournament?.champion === 0 || game.tournamentOut) returnToMenu();
     else playTournamentMatch();
     return;
@@ -562,7 +566,7 @@ window.addEventListener('keydown', (event) => {
       game.chargeDir = 1;
     } else if (game.phase === 'slide') game.sweepHeld = true;
     event.preventDefault();
-  } else if (key === 'enter' && game.phase === 'bracket') {
+  } else if (key === 'enter' && game.phase === 'bracket' && !game.paused) {
     if (game.tournament?.champion === 0 || game.tournamentOut) returnToMenu();
     else playTournamentMatch();
   } else if (key === 'enter' && game.phase === 'challengeDone') {
@@ -606,6 +610,8 @@ function showMenu(rematch = false) {
   menuEl.classList.remove('hidden');
   const heading = menuEl.querySelector('h1');
   if (heading) heading.textContent = rematch ? 'Rematch?' : 'FROSTLINE';
+  const themeButton = menuEl.querySelector('[data-start="theme"]');
+  if (themeButton) themeButton.textContent = `Ice: ${themeById(game.themeId).label}`;
 }
 
 function helpOpen() {
@@ -659,6 +665,10 @@ function returnToMenu() {
   game.opponentSkip = null;
   game.contextLabel = null;
   game.fxText = null;
+  game.crowd = 0;
+  game.particles = [];
+  game.frozen = false;
+  game.paused = false;
   coverScene(game);
   game.phase = 'menu';
   game.banner = null;

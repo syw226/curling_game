@@ -16,7 +16,7 @@ function placed(team, x, y, angle = 0.6) {
 // End 4, late: Glacier holds shot behind a centre guard, Ember is sweeping a
 // draw in to out-count it. Both teams in the house, brush trail on the ice.
 export function coverScene(game) {
-  game.themeId = 'aurora';
+  // Theme is the player's choice; only the cover screenshot pins aurora.
   game.teams = [ROSTER[0], ROSTER[5]]; // Ember vs Sakura Cranes
   game.contextLabel = 'CUP SEMIFINAL';
   game.opponentSkip = { name: ROSTER[5].skip, style: ROSTER[5].style };
@@ -211,7 +211,7 @@ export function championScene(game) {
 }
 
 export const SHOT_SCENES = {
-  cover: coverScene,
+  cover: (game) => { coverScene(game); game.themeId = 'aurora'; },
   aim: aimScene,
   takeout: takeoutScene,
   score: scoreScene,

@@ -52,6 +52,7 @@ function drawArena(ctx, game) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   if (theme.aurora) drawAurora(ctx, game);
+  if (theme.neon) drawNeonSigns(ctx, game, theme);
   // Arena light pools and a hint of crowd above the far boards. The crowd
   // bounces when something big happens (game.crowd decays after a roar).
   for (const cx of [220, 640, 1060]) {
@@ -70,6 +71,22 @@ function drawArena(ctx, game) {
     ctx.fillStyle = excitement > 0.4 && i % 5 === 0 ? theme.accent : theme.crowd;
     ctx.fillRect(x, y, 3, 3);
   }
+}
+
+// Neon signage glow along the arena roofline for the Neon Showdown sheet.
+function drawNeonSigns(ctx, game, theme) {
+  ctx.save();
+  ctx.shadowColor = theme.accent;
+  ctx.shadowBlur = 18 + Math.sin(game.time * 2.4) * 5;
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 2.5;
+  for (const y of [18, 34]) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(VIEW.width, y);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Ribbons of aurora over the arena roof, slowly breathing.
