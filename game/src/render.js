@@ -4,6 +4,12 @@
 
 import { MATCH, SHEET, STONE, TEAMS, VIEW, weightLabel } from './config.js';
 import { countingStones, scoreEnd, shotTeam } from './rules.js';
+import { themeById } from './themes.js';
+import { ROSTER, ROUND_NAMES } from './tournament.js';
+
+// The two rinks on the sheet: Ember always, the opponent varies by mode.
+export const teamsOf = (game) => game.teams ?? TEAMS;
+export const themeOf = (game) => themeById(game.themeId ?? 'classic');
 
 export const SCALE = 46;
 export const SHEET_X = 42;
@@ -20,7 +26,7 @@ const INK = '#eaf4ff';
 const DIM = '#9db8d6';
 
 export function drawScene(ctx, game) {
-  drawArena(ctx);
+  drawArena(ctx, game);
   drawScoreboard(ctx, game);
   drawSheet(ctx, game);
   drawBrushTrail(ctx, game);
@@ -31,31 +37,89 @@ export function drawScene(ctx, game) {
   if (game.phase === 'slide') drawSweepers(ctx, game);
   drawParticles(ctx, game);
   drawBottomPanel(ctx, game);
+  if (game.phase === 'bracket') drawBracket(ctx, game);
+  if (game.fxText) drawFxText(ctx, game);
   if (game.banner) drawBanner(ctx, game);
   if (game.phase === 'menu') drawMenuBackdrop(ctx, game);
 }
 
-function drawArena(ctx) {
+function drawArena(ctx, game) {
+  const theme = themeOf(game);
   const grad = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  grad.addColorStop(0, '#0a1626');
-  grad.addColorStop(0.55, '#0d2138');
-  grad.addColorStop(1, '#081222');
+  grad.addColorStop(0, theme.arena[0]);
+  grad.addColorStop(0.55, theme.arena[1]);
+  grad.addColorStop(1, theme.arena[2]);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // Arena light pools and a hint of crowd above the far boards.
+  if (theme.aurora) drawAurora(ctx, game);
+  // Arena light pools and a hint of crowd above the far boards. The crowd
+  // bounces when something big happens (game.crowd decays after a roar).
   for (const cx of [220, 640, 1060]) {
     const pool = ctx.createRadialGradient(cx, 120, 10, cx, 120, 340);
-    pool.addColorStop(0, 'rgba(140,200,255,0.13)');
-    pool.addColorStop(1, 'rgba(140,200,255,0)');
+    pool.addColorStop(0, theme.glow);
+    pool.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = pool;
     ctx.fillRect(cx - 340, 0, 680, 460);
   }
-  ctx.fillStyle = 'rgba(160,195,235,0.20)';
+  const excitement = game.crowd ?? 0;
   for (let i = 0; i < 260; i++) {
     const x = seeded(i * 3 + 1) * VIEW.width;
-    const y = 6 + seeded(i * 7 + 2) * 26;
+    const bounce = excitement > 0.02
+      ? Math.abs(Math.sin(game.time * 9 + i * 1.7)) * 7 * excitement : 0;
+    const y = 6 + seeded(i * 7 + 2) * 26 - bounce;
+    ctx.fillStyle = excitement > 0.4 && i % 5 === 0 ? theme.accent : theme.crowd;
     ctx.fillRect(x, y, 3, 3);
   }
+}
+
+// Ribbons of aurora over the arena roof, slowly breathing.
+function drawAurora(ctx, game) {
+  for (let band = 0; band < 3; band++) {
+    ctx.beginPath();
+    for (let x = 0; x <= VIEW.width; x += 32) {
+      const y = 26 + band * 22
+        + Math.sin(x / 210 + game.time * 0.35 + band * 1.9) * 16
+        + Math.sin(x / 67 + band) * 5;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(94,242,184,${0.20 - band * 0.05})`;
+    ctx.lineWidth = 13 - band * 3;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+// Big broadcast callouts — DOUBLE TAKEOUT!, STOLEN!, CHAMPIONS! — that
+// punch in, hold, and fade over the house.
+function drawFxText(ctx, game) {
+  const fx = game.fxText;
+  const scale = fx.age < 0.16 ? 0.6 + (fx.age / 0.16) * 0.5 : 1.1 - Math.min(0.1, (fx.age - 0.16) * 0.1);
+  const alpha = Math.max(0, Math.min(1, fx.life));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(640, 300);
+  ctx.scale(scale, scale);
+  ctx.rotate(-0.03);
+  ctx.textAlign = 'center';
+  ctx.font = '900 64px system-ui, sans-serif';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(4,14,28,0.85)';
+  ctx.strokeText(fx.text, 0, 0);
+  const grad = ctx.createLinearGradient(-260, 0, 260, 0);
+  grad.addColorStop(0, '#ffb454');
+  grad.addColorStop(0.5, '#ffffff');
+  grad.addColorStop(1, themeOf(game).accent);
+  ctx.fillStyle = grad;
+  ctx.fillText(fx.text, 0, 0);
+  if (fx.sub) {
+    ctx.font = '700 20px system-ui, sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(4,14,28,0.85)';
+    ctx.strokeText(fx.sub, 0, 40);
+    ctx.fillStyle = '#d9ecff';
+    ctx.fillText(fx.sub, 0, 40);
+  }
+  ctx.restore();
 }
 
 function seeded(n) {
@@ -80,9 +144,10 @@ function drawScoreboard(ctx, game) {
   ctx.fillStyle = DIM;
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText('CHAMPIONSHIP CURLING', 69, 104);
-  ctx.fillStyle = '#7fe7dc';
+  ctx.fillStyle = themeOf(game).accent;
   ctx.font = '700 13px system-ui, sans-serif';
-  const endLabel = game.end > MATCH.ends ? `EXTRA END` : `END ${game.end} / ${MATCH.ends}`;
+  const endLabel = game.contextLabel
+    ?? (game.end > MATCH.ends ? `EXTRA END` : `END ${game.end} / ${MATCH.ends}`);
   ctx.fillText(endLabel, 69, 128);
 
   // Per-end table
@@ -92,7 +157,7 @@ function drawScoreboard(ctx, game) {
   ctx.font = '700 12px system-ui, sans-serif';
   for (let e = 0; e < MATCH.ends; e++) ctx.fillText(String(e + 1), tableX + e * colW + colW / 2, 58);
   ctx.fillText('TOTAL', tableX + MATCH.ends * colW + 38, 58);
-  TEAMS.forEach((team, t) => {
+  teamsOf(game).forEach((team, t) => {
     const y = rowY[t];
     drawTeamBadge(ctx, tableX - 118, y, team, game.hammerTeam === t);
     for (let e = 0; e < MATCH.ends; e++) {
@@ -116,7 +181,7 @@ function drawScoreboard(ctx, game) {
   ctx.fillStyle = DIM;
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillText('STONES LEFT', pipX, 58);
-  TEAMS.forEach((team, t) => {
+  teamsOf(game).forEach((team, t) => {
     const thrown = game.thrownCount[t];
     for (let i = 0; i < MATCH.stonesPerEnd; i++) {
       const x = pipX + i * 17, y = rowY[t];
@@ -165,11 +230,12 @@ function drawSheet(ctx, game) {
   const x0 = px(0), x1 = px(SHEET.length);
   const y0 = py(-SHEET.width / 2), y1 = py(SHEET.width / 2);
 
+  const theme = themeOf(game);
   // Boards
-  ctx.fillStyle = '#123a5e';
+  ctx.fillStyle = theme.board;
   roundRect(ctx, x0 - 14, y0 - 26, x1 - x0 + 28, y1 - y0 + 52, 14);
   ctx.fill();
-  ctx.fillStyle = 'rgba(234,244,255,0.75)';
+  ctx.fillStyle = theme.boardText;
   ctx.font = '800 13px system-ui, sans-serif';
   ctx.textAlign = 'center';
   for (let i = 0; i < 6; i++) {
@@ -179,9 +245,9 @@ function drawSheet(ctx, game) {
 
   // Ice
   const ice = ctx.createLinearGradient(0, y0, 0, y1);
-  ice.addColorStop(0, '#dceefb');
-  ice.addColorStop(0.5, '#f2f9ff');
-  ice.addColorStop(1, '#d4e8f8');
+  ice.addColorStop(0, theme.ice[0]);
+  ice.addColorStop(0.5, theme.ice[1]);
+  ice.addColorStop(1, theme.ice[2]);
   ctx.fillStyle = ice;
   ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   // Pebbled texture, deterministic so the ice never shimmers.
@@ -196,7 +262,7 @@ function drawSheet(ctx, game) {
   ctx.fillRect(x0, y0, x1 - x0, (y1 - y0) / 4);
   ctx.fillRect(x0, y1 - (y1 - y0) / 4, x1 - x0, (y1 - y0) / 4);
 
-  drawHouse(ctx);
+  drawHouse(ctx, theme);
   drawSheetLines(ctx, x0, x1, y0, y1);
   // Free-guard zone tint and a watermark so the delivery half reads as arena ice.
   ctx.fillStyle = 'rgba(46,127,217,0.08)';
@@ -208,7 +274,7 @@ function drawSheet(ctx, game) {
   ctx.save();
   ctx.translate(px(8.6), py(0));
   ctx.rotate(-0.045);
-  ctx.fillStyle = 'rgba(46,110,180,0.13)';
+  ctx.fillStyle = theme.watermark;
   ctx.font = '900 64px system-ui, sans-serif';
   ctx.fillText('FROSTLINE', 0, 0);
   ctx.restore();
@@ -217,7 +283,7 @@ function drawSheet(ctx, game) {
 
 // Remaining stones wait in racks beside the hack, as they do on a real sheet.
 function drawStoneRacks(ctx, game) {
-  TEAMS.forEach((team, t) => {
+  teamsOf(game).forEach((team, t) => {
     ctx.fillStyle = 'rgba(46,110,180,0.12)';
     roundRect(ctx, px(0.62) - 16, py(t === 0 ? -2.55 : 1.55) - 16, 56, 104, 10);
     ctx.fill();
@@ -241,9 +307,9 @@ function drawStoneRacks(ctx, game) {
   });
 }
 
-function drawHouse(ctx) {
+function drawHouse(ctx, theme) {
   const cx = px(SHEET.teeX), cy = py(0);
-  const ringColours = ['#2e7fd9', '#f4f9ff', '#e33f4e', '#f4f9ff'];
+  const ringColours = theme.rings;
   SHEET.rings.forEach((radius, i) => {
     ctx.beginPath();
     ctx.arc(cx, cy, radius * SCALE, 0, Math.PI * 2);
@@ -295,7 +361,7 @@ function drawSheetLines(ctx, x0, x1, y0, y1) {
 
 function drawStone(ctx, stone, game) {
   const x = px(stone.x), y = py(stone.y), r = STONE.radius * SCALE;
-  const team = TEAMS[stone.team];
+  const team = teamsOf(game)[stone.team];
   ctx.beginPath();
   ctx.ellipse(x + 3, y + 5, r, r * 0.82, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(10,35,60,0.28)';
@@ -380,6 +446,14 @@ function drawStoneTrails(ctx, game) {
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     ctx.stroke();
+    // The delivered stone leaves a glowing wake in its team colour.
+    if (game.delivered && stone.id === game.delivered.id && game.phase === 'slide') {
+      ctx.strokeStyle = teamsOf(game)[stone.team].accent;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
   }
 }
 
@@ -398,7 +472,7 @@ function drawBrushTrail(ctx, game) {
 function drawSweepers(ctx, game) {
   const stone = game.delivered;
   if (!stone || stone.removed) return;
-  const team = TEAMS[stone.team];
+  const team = teamsOf(game)[stone.team];
   const speed = Math.hypot(stone.vx, stone.vy);
   if (speed < 0.2) return;
   const ux = stone.vx / speed, uy = stone.vy / speed;
@@ -480,9 +554,11 @@ function drawParticles(ctx, game) {
   for (const p of game.particles) {
     ctx.beginPath();
     ctx.arc(px(p.x), py(p.y), p.size, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255,255,255,${p.alpha})`;
+    ctx.fillStyle = p.colour ?? `rgba(255,255,255,${p.alpha})`;
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 // ---- aim and bottom panel -------------------------------------------------
@@ -528,17 +604,31 @@ function drawAimPreview(ctx, game) {
 
 function drawBottomPanel(ctx, game) {
   panel(ctx, 42, 496, 1196, 196, 16);
-  const team = TEAMS[game.currentTeam];
+  const team = teamsOf(game)[game.currentTeam];
   ctx.textBaseline = 'middle';
 
   // Who is throwing
   ctx.textAlign = 'left';
   ctx.fillStyle = DIM;
   ctx.font = '700 12px system-ui, sans-serif';
-  ctx.fillText(game.phase === 'menu' ? 'WELCOME TO THE SHEET' : 'NOW THROWING', 68, 526);
+  ctx.fillText(game.challenge
+    ? `PUZZLE END ${game.challengeIndex + 1} / 6 · ${game.challenge.throws - game.challengeThrown} STONE${game.challenge.throws - game.challengeThrown === 1 ? '' : 'S'} LEFT`
+    : game.phase === 'menu' ? 'WELCOME TO THE SHEET' : 'NOW THROWING', 68, 526);
   ctx.fillStyle = team.accent;
   ctx.font = '900 27px system-ui, sans-serif';
-  ctx.fillText(game.phase === 'menu' ? 'FROSTLINE' : `${team.name} ${team.mascot.toUpperCase()}`, 68, 556);
+  ctx.fillText(game.challenge
+    ? game.challenge.title.toUpperCase()
+    : game.phase === 'menu' ? 'FROSTLINE' : `${team.name} ${team.mascot.toUpperCase()}`, 68, 556);
+  if (game.challenge) {
+    const earned = game.challengeStars?.[game.challenge.id] ?? 0;
+    ctx.font = '900 20px system-ui, sans-serif';
+    ctx.fillStyle = '#ffb454';
+    ctx.fillText('★'.repeat(earned) + '☆'.repeat(3 - earned), 68, 660);
+  } else if (game.opponentSkip && game.currentTeam === 1) {
+    ctx.fillStyle = DIM;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText(`Skip ${game.opponentSkip.name} · ${game.opponentSkip.style}`, 68, 660);
+  }
   ctx.fillStyle = INK;
   ctx.font = '600 15px system-ui, sans-serif';
   wrapText(ctx, game.message, 68, 592, 400, 21);
@@ -645,6 +735,107 @@ function drawBanner(ctx, game) {
 function drawMenuBackdrop(ctx, game) {
   ctx.fillStyle = 'rgba(5,14,28,0.45)';
   ctx.fillRect(0, 148, VIEW.width, 348);
+}
+
+// The Frostline Cup bracket: three rounds, eight rinks, one trophy.
+// Drawn over the sheet between tournament matches.
+function drawBracket(ctx, game) {
+  const cup = game.tournament;
+  if (!cup) return;
+  ctx.fillStyle = 'rgba(4,12,24,0.82)';
+  ctx.fillRect(0, 148, VIEW.width, 348);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillText('🏆  THE FROSTLINE CUP', 640, 186);
+  const columns = [
+    { x: 92, w: 300, title: ROUND_NAMES[0] },
+    { x: 490, w: 300, title: ROUND_NAMES[1] },
+    { x: 888, w: 300, title: ROUND_NAMES[2] },
+  ];
+  columns.forEach((column, round) => {
+    ctx.fillStyle = themeOf(game).accent;
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.fillText(column.title, column.x + column.w / 2, 222);
+    const matches = cup.rounds[round];
+    const slotH = 248 / Math.max(1, matches.length || (round === 0 ? 4 : round === 1 ? 2 : 1));
+    const count = matches.length || (round === 0 ? 4 : round === 1 ? 2 : 1);
+    for (let i = 0; i < count; i++) {
+      const y = 238 + i * slotH + slotH / 2;
+      drawBracketMatch(ctx, game, matches[i], column.x, y, column.w, round === cup.round);
+    }
+    // Connector lines toward the next round.
+    if (round < 2) {
+      ctx.strokeStyle = 'rgba(127,190,235,0.4)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < count; i++) {
+        const y = 238 + i * slotH + slotH / 2;
+        const nextSlotH = 248 / (count / 2);
+        const ny = 238 + Math.floor(i / 2) * nextSlotH + nextSlotH / 2;
+        ctx.beginPath();
+        ctx.moveTo(column.x + column.w, y);
+        ctx.lineTo(column.x + column.w + 49, y);
+        ctx.lineTo(column.x + column.w + 49, ny);
+        ctx.lineTo(columns[round + 1].x, ny);
+        ctx.stroke();
+      }
+    }
+  });
+  // Next opponent card / champion line under the bracket.
+  ctx.font = '700 19px system-ui, sans-serif';
+  ctx.fillStyle = '#d9ecff';
+  if (cup.champion === 0) {
+    ctx.fillText('EMBER FOXES — FROSTLINE CUP CHAMPIONS!  Press Enter for the menu.', 640, 478);
+  } else if (game.tournamentOut) {
+    ctx.fillText('Knocked out of the Cup. Press Enter to return to the menu.', 640, 478);
+  } else {
+    const opponent = game.nextOpponent;
+    if (opponent) {
+      ctx.fillText(`Next: EMBER vs ${opponent.name} ${opponent.mascot.toUpperCase()} — Skip ${opponent.skip} (${opponent.style})`, 640, 470);
+      ctx.font = 'italic 600 16px system-ui, sans-serif';
+      ctx.fillStyle = DIM;
+      ctx.fillText(`“${opponent.tagline}” · Click or press Enter to play`, 640, 492);
+    }
+  }
+}
+
+function drawBracketMatch(ctx, game, match, x, centreY, w, isCurrentRound) {
+  const h = 52;
+  const involvesPlayer = match && (match.a === 0 || match.b === 0);
+  panel(ctx, x, centreY - h / 2, w, h, 12);
+  if (involvesPlayer && isCurrentRound && match.winner < 0) {
+    ctx.strokeStyle = '#ffb454';
+    ctx.lineWidth = 2.5;
+    roundRect(ctx, x, centreY - h / 2, w, h, 12);
+    ctx.stroke();
+  }
+  ctx.textAlign = 'left';
+  if (!match) {
+    ctx.fillStyle = DIM;
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText('— to be decided —', x + 18, centreY);
+    return;
+  }
+  [match.a, match.b].forEach((teamIndex, row) => {
+    const team = ROSTER[teamIndex];
+    const y = centreY + (row === 0 ? -13 : 14);
+    const won = match.winner === teamIndex;
+    const lost = match.winner >= 0 && !won;
+    ctx.beginPath();
+    ctx.arc(x + 22, y, 9, 0, Math.PI * 2);
+    ctx.fillStyle = team.stone;
+    ctx.globalAlpha = lost ? 0.35 : 1;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = lost ? 'rgba(157,184,214,0.55)' : '#eaf4ff';
+    ctx.font = `${won || teamIndex === 0 ? '900' : '700'} 16px system-ui, sans-serif`;
+    ctx.fillText(`${team.name} ${team.mascot}${teamIndex === 0 ? ' (you)' : ''}`, x + 40, y);
+    ctx.textAlign = 'right';
+    ctx.font = '900 17px system-ui, sans-serif';
+    ctx.fillStyle = won ? '#ffb454' : DIM;
+    ctx.fillText(match.winner >= 0 ? String(row === 0 ? match.scoreA : match.scoreB) : '·', x + w - 16, y);
+    ctx.textAlign = 'left';
+  });
 }
 
 function panel(ctx, x, y, w, h, radius) {

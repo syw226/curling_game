@@ -13,6 +13,12 @@ import { planShot } from './ai.js';
 import { CurlingAudio } from './audio.js';
 import { drawScene, worldFromScreen } from './render.js';
 import { SHOT_SCENES, coverScene } from './presets.js';
+import {
+  ROSTER, ROUND_DIFFICULTY, ROUND_NAMES, createTournament,
+  playerOpponent, recordPlayerResult,
+} from './tournament.js';
+import { CHALLENGES, judgeChallenge, loadStars, saveStars } from './challenges.js';
+import { nextTheme, themeById } from './themes.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -27,6 +33,10 @@ const game = {
   brushTrail: [], particles: [], banner: null, message: '',
   previewPath: null, previewSwept: null, time: 0, paused: false,
   aiPlan: null, phaseTimer: 0, guardsBefore: [], frozen: false,
+  teams: TEAMS, themeId: 'classic', contextLabel: null,
+  tournament: null, nextOpponent: null, opponentSkip: null, tournamentOut: false,
+  challenge: null, challengeIndex: 0, challengeThrown: 0,
+  challengeStars: loadStars(), fxText: null, crowd: 0, houseBefore: [],
 };
 
 const statusEl = document.getElementById('status');
@@ -36,10 +46,21 @@ function say(text) {
 }
 
 function isAiTurn() {
-  return game.mode === 'ai' && game.currentTeam === 1;
+  return (game.mode === 'ai' || game.mode === 'tournament') && game.currentTeam === 1;
+}
+
+function showFx(text, sub = '', seconds = 1.6) {
+  game.fxText = { text, sub, age: 0, life: seconds };
+  game.crowd = 1;
 }
 
 function startMatch(mode, difficulty) {
+  if (mode !== 'tournament') {
+    game.teams = TEAMS;
+    game.opponentSkip = null;
+    game.contextLabel = null;
+  }
+  game.challenge = null;
   game.mode = mode;
   if (difficulty) game.difficulty = difficulty;
   game.paused = false;
@@ -47,11 +68,129 @@ function startMatch(mode, difficulty) {
   game.mouseWiggle = 0;
   game.endScores = [];
   game.end = 1;
-  game.hammerTeam = mode === 'ai' ? 1 : 0;
+  game.hammerTeam = mode === 'versus' ? 0 : 1;
   audio.setSlide(0, 0);
   hideOverlays();
   beginEnd();
-  showBanner(`END 1`, `${TEAMS[game.hammerTeam].name} has the hammer — last stone advantage`);
+  showBanner(`END 1`, `${game.teams[game.hammerTeam].name} has the hammer — last stone advantage`);
+}
+
+// ---- Frostline Cup tournament ---------------------------------------------
+
+function startTournament() {
+  game.mode = 'tournament';
+  game.challenge = null;
+  game.tournament = createTournament();
+  game.tournamentOut = false;
+  game.nextOpponent = playerOpponent(game.tournament);
+  game.teams = [ROSTER[0], game.nextOpponent];
+  game.contextLabel = 'CUP QUARTERFINAL';
+  hideOverlays();
+  coverScene(game);
+  game.phase = 'bracket';
+  game.banner = null;
+  say('The Frostline Cup: eight rinks, single elimination. Click or press Enter to play your quarterfinal.');
+}
+
+function playTournamentMatch() {
+  const cup = game.tournament;
+  const opponent = playerOpponent(cup);
+  if (!opponent) return;
+  game.nextOpponent = opponent;
+  game.teams = [ROSTER[0], opponent];
+  game.opponentSkip = { name: opponent.skip, style: opponent.style };
+  game.contextLabel = `CUP ${ROUND_NAMES[cup.round]}`;
+  const difficulty = DIFFICULTIES.find((d) => d.id === ROUND_DIFFICULTY[cup.round]);
+  startMatch('tournament', difficulty);
+  showBanner(ROUND_NAMES[cup.round],
+    `Ember Foxes vs ${opponent.name} ${opponent.mascot} — Skip ${opponent.skip}, ${opponent.style}`, 2.6);
+}
+
+function finishTournamentMatch(winner, totals) {
+  const cup = game.tournament;
+  recordPlayerResult(cup, totals[0], totals[1]);
+  game.nextOpponent = playerOpponent(cup);
+  if (game.nextOpponent) {
+    game.teams = [ROSTER[0], game.nextOpponent];
+    game.contextLabel = `CUP ${ROUND_NAMES[cup.round]}`;
+  }
+  game.phase = 'bracket';
+  if (cup.champion === 0) {
+    showFx('CHAMPIONS!', 'Ember Foxes lift the Frostline Cup', 3.2);
+    confetti();
+    audio.win();
+    say('Champions! Three wins, one trophy. Press Enter for the menu.');
+  } else if (winner !== 0) {
+    game.tournamentOut = true;
+    say(`Knocked out in the ${ROUND_NAMES[cup.round].toLowerCase()}. Press Enter for the menu — the Cup will wait.`);
+  } else {
+    showFx('THROUGH!', `${ROUND_NAMES[cup.round]} next — ${game.nextOpponent.name} ${game.nextOpponent.mascot}`, 2.0);
+    say(`You advance. Next: ${game.nextOpponent.name} ${game.nextOpponent.mascot}. Click or press Enter to play.`);
+  }
+}
+
+function confetti() {
+  const colours = ['#ffb454', '#e33f4e', '#7fe7dc', '#ffffff', '#ff8a7a'];
+  for (let i = 0; i < 130; i++) {
+    game.particles.push({
+      x: 14 + Math.random() * 10, y: -3 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 1.6, vy: -1 - Math.random() * 2,
+      size: 2 + Math.random() * 3, alpha: 1,
+      colour: colours[i % colours.length],
+    });
+  }
+}
+
+// ---- puzzle-end challenges --------------------------------------------------
+
+function startChallenge(index) {
+  const challenge = CHALLENGES[index];
+  game.mode = 'challenge';
+  game.challenge = challenge;
+  game.challengeIndex = index;
+  game.challengeThrown = 0;
+  game.teams = TEAMS;
+  game.opponentSkip = null;
+  game.contextLabel = `PUZZLE ${index + 1}/${CHALLENGES.length}`;
+  game.end = 1;
+  game.endScores = [];
+  game.hammerTeam = 0;
+  game.currentTeam = 0;
+  game.stoneNumber = 9; // no free-guard protection in a staged position
+  game.thrownCount = [MATCH.stonesPerEnd - challenge.throws, MATCH.stonesPerEnd];
+  game.delivered = null;
+  game.brushTrail = [];
+  game.particles = [];
+  game.banner = null;
+  game.paused = false;
+  game.stones = challenge.stones.map((spec, i) => {
+    const stone = makeStone(spec.team, spec.x, spec.y);
+    stone.thrown = true;
+    stone.angle = 0.5 + i * 0.9;
+    return stone;
+  });
+  hideOverlays();
+  game.phase = 'aim';
+  game.chargeSpeed = DRAW_SPEED;
+  showBanner(challenge.title.toUpperCase(), challenge.goal, 2.4);
+  say(`${challenge.goal} ${challenge.throws} stone${challenge.throws === 1 ? '' : 's'} in hand.`);
+  refreshPreview();
+}
+
+function finishChallenge() {
+  const result = judgeChallenge(game.challenge, game.stones);
+  const id = game.challenge.id;
+  if (result.stars > (game.challengeStars[id] ?? 0)) {
+    game.challengeStars[id] = result.stars;
+    saveStars(game.challengeStars);
+  }
+  game.phase = 'challengeDone';
+  if (result.success) {
+    showFx(result.stars === 3 ? 'PERFECT!' : 'SOLVED!', '★'.repeat(result.stars) + '☆'.repeat(3 - result.stars), 2.4);
+    audio.score(result.stars);
+  } else audio.score(0);
+  const last = game.challengeIndex === CHALLENGES.length - 1;
+  say(`${result.detail} ${last ? 'Enter: menu.' : 'Enter: next puzzle.'} R: retry.`);
 }
 
 function beginEnd() {
@@ -71,12 +210,12 @@ function nextStone() {
   game.delivered = null;
   game.sweepIntensity = 0;
   game.chargeSpeed = DRAW_SPEED;
-  const team = TEAMS[game.currentTeam];
+  const team = game.teams[game.currentTeam];
   const last = game.stoneNumber === MATCH.stonesPerEnd * 2;
   if (isAiTurn()) {
     game.phase = 'aiThink';
     game.phaseTimer = game.difficulty.thinkMs / 1000;
-    say(`${team.name} skip is reading the ice…`);
+    say(game.opponentSkip ? `Skip ${game.opponentSkip.name} is reading the ice…` : `${team.name} skip is reading the ice…`);
   } else {
     game.phase = 'aim';
     say(last
@@ -99,6 +238,11 @@ function refreshPreview() {
 
 function deliver(shot) {
   game.mouseWiggle = 0;
+  game.houseBefore = game.stones
+    .filter((s) => !s.removed && s.team !== shot.team
+      && Math.hypot(s.x - SHEET.teeX, s.y) <= SHEET.houseRadius + 0.21)
+    .map((s) => s.id);
+  if (game.challenge) { game.challengeThrown++; game.thrownCount[0]++; }
   game.guardsBefore = snapshotGuards(game.stones);
   const stone = makeStone(shot.team, SHEET.hackX, 0);
   stone.vx = Math.cos(shot.angle) * shot.speed;
@@ -113,7 +257,7 @@ function deliver(shot) {
   game.sweepIntensity = 0;
   audio.ensure();
   audio.release();
-  const team = TEAMS[shot.team];
+  const team = game.teams[shot.team];
   say(shot.label
     ? `${team.name}: ${shot.label}. ${isAiTurn() ? 'Watch the sweepers.' : 'Hold and wiggle to sweep it home.'}`
     : `${team.name} delivers — ${weightLabel(shot.speed).toLowerCase()} weight. Hold and wiggle to sweep.`);
@@ -131,9 +275,19 @@ function settleStone() {
   if (!note) {
     note = holder === -1
       ? 'House is empty.'
-      : `${TEAMS[holder].name} holds shot${game.stoneNumber > 12 ? ' with the end on the line' : ''}.`;
+      : `${game.teams[holder].name} holds shot${game.stoneNumber > 12 ? ' with the end on the line' : ''}.`;
   }
   say(note);
+  const cleared = game.houseBefore.filter((id) => {
+    const stone = game.stones.find((s) => s.id === id);
+    return !stone || stone.removed
+      || Math.hypot(stone.x - SHEET.teeX, stone.y) > SHEET.houseRadius + 0.21;
+  }).length;
+  if (cleared >= 2) showFx('DOUBLE TAKEOUT!', 'Two counters gone in one stone');
+  else if (cleared === 1 && delivered && !delivered.removed
+    && Math.hypot(delivered.x - SHEET.teeX, delivered.y) <= SHEET.houseRadius) {
+    showFx('HIT AND ROLL!', 'Removed the counter, stayed for shot', 1.3);
+  }
   game.phase = 'settle';
   game.phaseTimer = 1.05;
 }
@@ -145,27 +299,28 @@ function finishEnd() {
   game.phaseTimer = 3.0;
   const totals = matchTotals(game.endScores);
   if (result.team === -1) {
-    showBanner('BLANK END', `${TEAMS[game.hammerTeam].name} keeps the hammer · ${totals[0]} – ${totals[1]}`);
+    showBanner('BLANK END', `${game.teams[game.hammerTeam].name} keeps the hammer · ${totals[0]} – ${totals[1]}`);
     audio.score(0);
   } else {
     showBanner(
-      `${TEAMS[result.team].name} SCORES ${result.points}`,
+      `${game.teams[result.team].name} SCORES ${result.points}`,
       `End ${game.end} · match score ${totals[0]} – ${totals[1]}`,
     );
     audio.score(result.points);
   }
   say(result.team === -1
     ? 'Blank end — no score, hammer stays put.'
-    : `${TEAMS[result.team].name} counts ${result.points}. Gold rings mark the counting stones.`);
+    : `${game.teams[result.team].name} counts ${result.points}. Gold rings mark the counting stones.`);
 }
 
 function advanceAfterEnd() {
   const winner = matchWinner(game.endScores, game.end);
   if (winner >= 0) {
-    game.phase = 'matchOver';
     const totals = matchTotals(game.endScores);
-    showBanner(`${TEAMS[winner].name} WINS`, `Final score ${totals[0]} – ${totals[1]} · Frostline champions`, 6);
-    say(`${TEAMS[winner].name} ${TEAMS[winner].mascot} win the Frostline ${totals[0]}–${totals[1]}. Press R or the menu button for a rematch.`);
+    if (game.mode === 'tournament') return finishTournamentMatch(winner, totals);
+    game.phase = 'matchOver';
+    showBanner(`${game.teams[winner].name} WINS`, `Final score ${totals[0]} – ${totals[1]} · Frostline champions`, 6);
+    say(`${game.teams[winner].name} ${game.teams[winner].mascot} win the Frostline ${totals[0]}–${totals[1]}. Press R or the menu button for a rematch.`);
     audio.win();
     showMenu(true);
     return;
@@ -176,7 +331,7 @@ function advanceAfterEnd() {
   beginEnd();
   showBanner(
     isExtraEnd(game.endScores, game.end - 1) ? 'EXTRA END' : `END ${game.end}`,
-    `${TEAMS[game.hammerTeam].name} has the hammer`,
+    `${game.teams[game.hammerTeam].name} has the hammer`,
   );
 }
 
@@ -197,6 +352,12 @@ function frame(now) {
 
 function update(dt) {
   game.time += dt;
+  if (game.fxText) {
+    game.fxText.age += dt;
+    game.fxText.life -= dt;
+    if (game.fxText.life <= 0) game.fxText = null;
+  }
+  game.crowd = Math.max(0, game.crowd - dt * 0.45);
   if (game.banner) {
     game.banner.life -= dt;
     game.banner.alpha = Math.min(1, game.banner.alpha + dt * 3, Math.max(0, game.banner.life));
@@ -222,7 +383,7 @@ function update(dt) {
       game.aiPlan = planShot({
         stones: game.stones, team: game.currentTeam,
         stoneNumber: game.stoneNumber, hammerTeam: game.hammerTeam,
-      }, game.difficulty);
+      }, game.difficulty, Math.random, game.opponentSkip?.style ?? 'balanced');
       game.curl = game.aiPlan.curl;
       game.chargeSpeed = game.aiPlan.speed;
       deliver(game.aiPlan);
@@ -241,7 +402,7 @@ function update(dt) {
     for (const event of events) {
       audio.clack(event.power);
       burst(event.x, event.y, event.power);
-      if (event.power > 2.6) showBanner('TAKE-OUT!', 'Granite on granite — the house changes hands', 1.1);
+      if (event.power > 2.6 && !game.fxText) showFx('TAKE-OUT!', 'Granite on granite', 1.1);
     }
     if (delivered && !delivered.removed && speedOf(delivered) > 0.3) {
       delivered.trail.push({ x: delivered.x, y: delivered.y });
@@ -267,7 +428,16 @@ function update(dt) {
   if (game.phase === 'settle' || game.phase === 'endScore') {
     game.phaseTimer -= dt;
     if (game.phaseTimer <= 0) {
-      if (game.phase === 'settle') {
+      if (game.phase === 'settle' && game.challenge) {
+        if (game.challengeThrown < game.challenge.throws) {
+          game.currentTeam = 0;
+          game.delivered = null;
+          game.phase = 'aim';
+          game.chargeSpeed = DRAW_SPEED;
+          say(`One more stone. ${game.challenge.goal}`);
+          refreshPreview();
+        } else finishChallenge();
+      } else if (game.phase === 'settle') {
         game.stoneNumber++;
         nextStone();
       } else advanceAfterEnd();
@@ -321,6 +491,11 @@ function capturePointer(event) {
 
 canvas.addEventListener('pointerdown', (event) => {
   audio.ensure();
+  if (game.phase === 'bracket' && !game.frozen) {
+    if (game.tournament?.champion === 0 || game.tournamentOut) returnToMenu();
+    else playTournamentMatch();
+    return;
+  }
   if (game.frozen || game.paused || helpOpen()) return;
   if (game.phase === 'aim' && !isAiTurn()) {
     game.phase = 'charge';
@@ -387,10 +562,21 @@ window.addEventListener('keydown', (event) => {
       game.chargeDir = 1;
     } else if (game.phase === 'slide') game.sweepHeld = true;
     event.preventDefault();
-  } else if (key === 'p') togglePause();
+  } else if (key === 'enter' && game.phase === 'bracket') {
+    if (game.tournament?.champion === 0 || game.tournamentOut) returnToMenu();
+    else playTournamentMatch();
+  } else if (key === 'enter' && game.phase === 'challengeDone') {
+    if (game.challengeIndex < CHALLENGES.length - 1) startChallenge(game.challengeIndex + 1);
+    else returnToMenu();
+  } else if (key === 'escape' && (game.phase === 'bracket' || game.phase === 'challengeDone')) returnToMenu();
+  else if (key === 'p') togglePause();
   else if (key === 'm') toggleMute();
   else if (key === 'h') toggleHelp();
-  else if (key === 'r' && game.phase !== 'menu') startMatch(game.mode, game.difficulty);
+  else if (key === 'r' && game.challenge) startChallenge(game.challengeIndex);
+  else if (key === 'r' && game.phase !== 'menu' && game.phase !== 'bracket') {
+    if (game.mode === 'tournament') playTournamentMatch();
+    else startMatch(game.mode, game.difficulty);
+  }
 });
 
 window.addEventListener('keyup', (event) => {
@@ -412,6 +598,7 @@ const helpEl = document.getElementById('help');
 function hideOverlays() {
   menuEl?.classList.add('hidden');
   helpEl?.classList.add('hidden');
+  document.getElementById('challenges')?.classList.add('hidden');
 }
 
 function showMenu(rematch = false) {
@@ -448,6 +635,14 @@ document.querySelectorAll('[data-start]').forEach((button) => {
     audio.ensure();
     audio.ui();
     const [mode, level] = button.dataset.start.split(':');
+    if (mode === 'tournament') return startTournament();
+    if (mode === 'challenges') return showChallengeSelect();
+    if (mode === 'theme') {
+      game.themeId = nextTheme(game.themeId).id;
+      button.textContent = `Ice: ${themeById(game.themeId).label}`;
+      say(`Sheet dressed for ${themeById(game.themeId).label}.`);
+      return;
+    }
     const difficulty = DIFFICULTIES.find((d) => d.id === level) ?? DIFFICULTIES[1];
     startMatch(mode, difficulty);
   });
@@ -455,13 +650,44 @@ document.querySelectorAll('[data-start]').forEach((button) => {
 document.getElementById('btn-help')?.addEventListener('click', toggleHelp);
 document.getElementById('btn-pause')?.addEventListener('click', togglePause);
 document.getElementById('btn-mute')?.addEventListener('click', toggleMute);
-document.getElementById('btn-menu')?.addEventListener('click', () => {
+function returnToMenu() {
   audio.setSlide(0, 0);
-  game.phase = 'menu';
+  game.mode = 'ai';
+  game.challenge = null;
+  game.tournament = null;
+  game.teams = TEAMS;
+  game.opponentSkip = null;
+  game.contextLabel = null;
+  game.fxText = null;
   coverScene(game);
   game.phase = 'menu';
+  game.banner = null;
+  showMenu();
+}
+
+const challengeEl = document.getElementById('challenges');
+function showChallengeSelect() {
+  if (!challengeEl) return startChallenge(0);
+  const list = challengeEl.querySelector('.challenge-list');
+  list.innerHTML = '';
+  CHALLENGES.forEach((challenge, index) => {
+    const earned = game.challengeStars[challenge.id] ?? 0;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.innerHTML = `<strong>${index + 1}. ${challenge.title}</strong>`
+      + `<span>${challenge.goal}</span>`
+      + `<span class="stars">${'★'.repeat(earned)}${'☆'.repeat(3 - earned)}</span>`;
+    button.addEventListener('click', () => { audio.ui(); startChallenge(index); });
+    list.appendChild(button);
+  });
+  menuEl?.classList.add('hidden');
+  challengeEl.classList.remove('hidden');
+}
+document.getElementById('btn-challenges-back')?.addEventListener('click', () => {
+  challengeEl?.classList.add('hidden');
   showMenu();
 });
+document.getElementById('btn-menu')?.addEventListener('click', returnToMenu);
 document.getElementById('btn-close-help')?.addEventListener('click', toggleHelp);
 
 document.addEventListener('visibilitychange', () => {
@@ -474,7 +700,7 @@ const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
 if (shot && SHOT_SCENES[shot]) {
   SHOT_SCENES[shot](game);
-  if (shot === 'aim') refreshPreview();
+  if (game.phase === 'aim') refreshPreview();
   game.frozen = true;
   hideOverlays();
 } else {

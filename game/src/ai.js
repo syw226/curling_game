@@ -112,9 +112,18 @@ function aimAt(team, x, y, curl, kind, label) {
   return { team, curl, speed, kind, label, angle: angleTo(x, y) - curl * 0.021 };
 }
 
+// Skip temperaments: a bias on shot kinds, so an aggressive skip reaches
+// for the take-out, a patient one builds behind guards, and a balanced
+// skip plays the percentages. The physics evaluation still decides.
+export const PERSONA_BIAS = {
+  aggressive: { takeout: 0.85, peel: 0.7, 'hit-roll': 0.45, draw: -0.25, guard: -0.55, freeze: -0.2 },
+  patient: { guard: 0.8, freeze: 0.55, draw: 0.35, takeout: -0.5, peel: -0.45, 'hit-roll': -0.1 },
+  balanced: { draw: 0.15, 'hit-roll': 0.15 },
+};
+
 // Choose a shot. `state` carries the sheet and match context; difficulty adds
 // execution error after the choice, never before it.
-export function planShot(state, difficulty, random = Math.random) {
+export function planShot(state, difficulty, random = Math.random, persona = 'balanced') {
   const { stones, team, stoneNumber, hammerTeam } = state;
   let candidates = [
     ...drawCandidates(team),
@@ -133,7 +142,8 @@ export function planShot(state, difficulty, random = Math.random) {
       for (const dSpeed of [-0.05, 0, 0.05]) {
         const shot = { ...candidate, angle: candidate.angle + dAngle, speed: candidate.speed + dSpeed };
         const { stones: after, delivered } = simulateShot(stones, shot, 0.35);
-        let value = evaluatePosition(after, team, context);
+        let value = evaluatePosition(after, team, context)
+          + (PERSONA_BIAS[persona]?.[shot.kind] ?? 0);
         if (delivered.removed) value -= 1.4;               // hogged or through
         if (shot.kind === 'guard' && !isGuard(delivered)) value -= 0.5;
         if (!best || value > best.value) best = { shot, value };

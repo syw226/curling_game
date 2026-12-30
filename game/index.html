@@ -20,16 +20,28 @@
 
   <section id="menu" class="overlay" aria-label="Choose a match">
     <h1>FROSTLINE</h1>
-    <p class="tagline">Championship curling — Ember Foxes vs Glacier Owls.<br>
-      Six ends · eight stones a side · hammer throws last.</p>
+    <p class="tagline">Championship curling — six ends, eight stones a side,
+      hammer throws last. Lift the Frostline Cup, solve puzzle ends,
+      or take on the Owls.</p>
     <div class="choices">
+      <button type="button" data-start="tournament" class="primary">🏆 Frostline Cup · 8 teams</button>
+      <button type="button" data-start="challenges">🧩 Puzzle Ends · 6 challenges</button>
       <button type="button" data-start="ai:club">Play the Owls · Club</button>
-      <button type="button" data-start="ai:national" class="primary">Play the Owls · National</button>
+      <button type="button" data-start="ai:national">Play the Owls · National</button>
       <button type="button" data-start="ai:world">Play the Owls · World</button>
       <button type="button" data-start="versus">Two players, one sheet</button>
+      <button type="button" data-start="theme" class="wide">Ice: Championship Ice</button>
     </div>
     <p class="how">Aim the broom with the mouse · hold &amp; release for weight ·
       Q/E curl · hold &amp; wiggle to sweep</p>
+  </section>
+
+  <section id="challenges" class="overlay hidden" aria-label="Puzzle ends">
+    <h2>🧩 Puzzle Ends</h2>
+    <p class="tagline">Staged positions, one or two stones in hand.
+      Solve each end and earn up to three stars.</p>
+    <div class="challenge-list"></div>
+    <button id="btn-challenges-back" type="button" class="primary">Back</button>
   </section>
 
   <section id="help" class="overlay hidden" aria-label="How to play">
@@ -40,7 +52,8 @@
       <li><strong>Curl</strong> — Q/E picks the turn; the stone breaks late as it slows.</li>
       <li><strong>Sweep</strong> — while it slides, hold and wiggle: sweeping carries the stone farther and holds it straighter.</li>
       <li><strong>Rules</strong> — closest stone scores; hammer throws last and changes hands on a score; guards are protected for the first four stones; a stone short of the hog line comes off.</li>
-      <li><strong>Keys</strong> — arrows fine-aim, P pause, M mute, R restart, H help.</li>
+      <li><strong>Modes</strong> — Frostline Cup: 8-team single elimination against named skips (aggressive, patient, balanced). Puzzle Ends: six staged positions with star ratings. Three ice themes in the menu.</li>
+      <li><strong>Keys</strong> — arrows fine-aim, P pause, M mute, R restart, H help, Enter advances bracket and puzzles.</li>
     </ul>
     <button id="btn-close-help" type="button" class="primary">Back to the ice</button>
   </section>

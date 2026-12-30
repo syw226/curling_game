@@ -3,6 +3,8 @@
 // rendered by the same code as live play — never a composed picture.
 
 import { makeStone } from './physics.js';
+import { ROSTER, createTournament, recordPlayerResult } from './tournament.js';
+import { CHALLENGES } from './challenges.js';
 
 function placed(team, x, y, angle = 0.6) {
   const stone = makeStone(team, x, y);
@@ -14,6 +16,10 @@ function placed(team, x, y, angle = 0.6) {
 // End 4, late: Glacier holds shot behind a centre guard, Ember is sweeping a
 // draw in to out-count it. Both teams in the house, brush trail on the ice.
 export function coverScene(game) {
+  game.themeId = 'aurora';
+  game.teams = [ROSTER[0], ROSTER[5]]; // Ember vs Sakura Cranes
+  game.contextLabel = 'CUP SEMIFINAL';
+  game.opponentSkip = { name: ROSTER[5].skip, style: ROSTER[5].style };
   game.end = 4;
   game.hammerTeam = 0;
   game.currentTeam = 0;
@@ -41,7 +47,7 @@ export function coverScene(game) {
   game.sweepIntensity = 0.85;
   game.chargeSpeed = 6.0;
   game.curl = 1;
-  game.message = 'Ember sweeps the draw in — it has to curl around the centre guard and stop shot.';
+  game.message = 'Cup semifinal vs Sakura. Ember sweeps the draw in — curl around the centre guard and stop shot.';
   for (let i = 0; i < 26; i++) {
     const t = i / 26;
     game.brushTrail.push({
@@ -131,9 +137,85 @@ export function scoreScene(game) {
   game.banner = { title: 'EMBER SCORES 2', subtitle: 'Final score 7 – 5 · Ember Foxes win the Frostline', alpha: 1 };
 }
 
+// Puzzle end 1 staged for the shot: guards staggered, broom set, one stone.
+export function challengeScene(game) {
+  const challenge = CHALLENGES[0];
+  game.themeId = 'classic';
+  game.teams = undefined;
+  game.challenge = challenge;
+  game.challengeIndex = 0;
+  game.challengeThrown = 0;
+  game.challengeStars = { needle: 2, double: 3 };
+  game.contextLabel = 'PUZZLE 1/6';
+  game.end = 1;
+  game.endScores = [];
+  game.hammerTeam = 0;
+  game.currentTeam = 0;
+  game.thrownCount = [7, 8];
+  game.stones = challenge.stones.map((spec, i) => placed(spec.team, spec.x, spec.y, 0.5 + i * 0.9));
+  game.phase = 'aim';
+  game.aimPoint = { x: 21.6, y: 0.1 };
+  game.chargeSpeed = 5.95;
+  game.curl = 1;
+  game.message = `${challenge.title}: ${challenge.goal}`;
+  game.banner = { title: 'THREAD THE NEEDLE', subtitle: 'Puzzle End 1 of 6 · one stone, three stars on offer', alpha: 1 };
+}
+
+// Cup bracket after the quarterfinal win: semifinal vs Sakura highlighted.
+export function bracketScene(game) {
+  game.themeId = 'classic';
+  game.teams = [ROSTER[0], ROSTER[5]];
+  game.contextLabel = 'CUP SEMIFINAL';
+  let seed = 11;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const cup = createTournament(random);
+  // Stage the other quarterfinals so Sakura's run to the semifinal is real.
+  const staged = [[7, 4], [6, 4], [4, 6], [4, 7]];
+  cup.rounds[0].forEach((match, i) => {
+    if (i === 0) return;
+    [match.scoreA, match.scoreB] = staged[i];
+    match.winner = staged[i][0] > staged[i][1] ? match.a : match.b;
+  });
+  recordPlayerResult(cup, 7, 4);
+  game.tournament = cup;
+  game.tournamentOut = false;
+  game.nextOpponent = ROSTER[5];
+  game.end = 1;
+  game.endScores = [];
+  game.thrownCount = [0, 0];
+  game.stones = [];
+  game.phase = 'bracket';
+  game.message = 'Quarterfinal won 7–4. Sakura Cranes await in the semifinal — Haruka Sato plays precision angles.';
+}
+
+// Neon final won: champions callout, confetti over the house, gold rings.
+export function championScene(game) {
+  scoreScene(game);
+  game.themeId = 'neon';
+  game.teams = [ROSTER[0], ROSTER[7]];
+  game.contextLabel = 'CUP FINAL';
+  game.phase = 'endScore';
+  game.banner = null;
+  game.fxText = { text: 'CHAMPIONS!', sub: 'Ember Foxes lift the Frostline Cup · 7 – 5', age: 0.4, life: 3 };
+  game.crowd = 1;
+  const colours = ['#ffb454', '#ff3df0', '#7fe7dc', '#ffffff', '#ff8a7a'];
+  for (let i = 0; i < 110; i++) {
+    const t = (i * 37 % 100) / 100;
+    game.particles.push({
+      x: 15 + t * 10, y: -2.8 + ((i * 53) % 56) / 10,
+      vx: 0, vy: 0, size: 2 + (i % 3), alpha: 0.95,
+      colour: colours[i % colours.length],
+    });
+  }
+  game.message = 'Granite Ravens beaten in the final. Ember Foxes are Frostline Cup champions.';
+}
+
 export const SHOT_SCENES = {
   cover: coverScene,
   aim: aimScene,
   takeout: takeoutScene,
   score: scoreScene,
+  challenge: challengeScene,
+  bracket: bracketScene,
+  champion: championScene,
 };
